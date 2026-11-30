@@ -44,7 +44,7 @@ export default function MyInfo({ user, onLogout, onDelete, onDeleted, onClose }:
         <p>{user.email ?? `${name}로 로그인함`}</p>
         {confirming ? (
           <>
-            <p className="myinfo-warn">탈퇴하면 계정과 즐겨찾기가 지워져요. 되돌릴 수 없어요.</p>
+            <p className="myinfo-warn">탈퇴하면 계정과 즐겨찾기가 지워져요. 올린 제보는 이름 없이 남아요. 되돌릴 수 없어요.</p>
             {/* 네이버·구글은 연결을 끊으려면 그 서비스 로그인을 한 번 더 거쳐야 한다 (lib/auth.ts) */}
             {user.provider !== 'kakao' && <p className="myinfo-warn">탈퇴하기를 누르면 {name}에서 한 번 더 확인해요.</p>}
             {user.provider === 'google' && needsGoogleInAppNotice() && <p className="myinfo-warn">{IN_APP_GOOGLE_NOTICE}</p>}

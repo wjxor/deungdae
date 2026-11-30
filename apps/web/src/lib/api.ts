@@ -2,6 +2,7 @@ import type {
   AddFavoritePlaceRequest,
   AddFavoriteRouteRequest,
   AuthResponse,
+  CreateReportRequest,
   DaylightResponse,
   FacilitiesResponse,
   FavoritePlace,
@@ -14,6 +15,8 @@ import type {
   MeResponse,
   Place,
   PlacesResponse,
+  Report,
+  ReportResponse,
   RouteSearchRequest,
   RouteSearchResponse,
   SocialLoginRequest,
@@ -139,4 +142,10 @@ export async function addFavoriteRoute(token: string, req: AddFavoriteRouteReque
 // DELETE /api/favorites/routes/:id
 export async function deleteFavoriteRoute(token: string, id: number): Promise<void> {
   await request<null>(`/favorites/routes/${id}`, { method: 'DELETE', headers: bearer(token) })
+}
+
+// POST /api/reports (API.md 6장, FR-009). 회원만 — 로그인 토큰이 필요하다. 201 응답의 제보를 돌려준다
+export async function createReport(token: string, req: CreateReportRequest): Promise<Report> {
+  const res = await request<ReportResponse>('/reports', { method: 'POST', headers: bearerJson(token), body: JSON.stringify(req) })
+  return res.report
 }

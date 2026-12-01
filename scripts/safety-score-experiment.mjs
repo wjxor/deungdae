@@ -10,6 +10,8 @@
  *   node --env-file=.env scripts/safety-score-experiment.mjs --db     # DB에 적재한 facilities 테이블로
  *   node --env-file=.env scripts/safety-score-experiment.mjs --weights street_light=1,security_light=1,cctv=1.57,emergency_bell=1.45,police=5.94
  *     # 가중치를 바꿔 넣기 전에 미리 보기 — 값은 scripts/survey-weights.py가 출력한다
+ *   node --env-file=.env scripts/safety-score-experiment.mjs --db --no-toilet-bell
+ *     # 화장실 비상벨을 뺐을 때와 비교 (2026-11-30 다시 적재한 뒤, 요약은 safety-score-summary-no-toilet-bell.json)
  *
  * - 쌍: scripts/route-pairs.json(9월 장면 10쌍) + scripts/route-pairs-score.json(무작위 50쌍) +
  *   scripts/route-pairs-score-extra.json(무작위 140쌍, 2026-10-31 200쌍으로 늘림). 무작위 쌍은 make-score-pairs.py
@@ -38,6 +40,9 @@ const { toSegmentScore, toRouteScore, toSafetyLevel, pickSafe, SCORE_CAP_RAW, SA
   await import(join(DIST, 'routes/safety.js'));
 
 const USE_DB = process.argv.includes('--db');
+// --no-toilet-bell: 화장실 비상벨(attributes.place_type)을 빼고 센다. 다시 적재한 뒤 7-1을 다시 볼지 정하려는 비교용 (ROADMAP "결정된 것" 정제 기준)
+const NO_TOILET_BELL = process.argv.includes('--no-toilet-bell');
+const TOILET = '화장실';
 /** --weights code=값,… → { code: 값 } (없으면 null) */
 const WEIGHT_OVERRIDE = (() => {
   const k = process.argv.indexOf('--weights');
@@ -88,12 +93,26 @@ function parseCsv(text) {
 
 /** 정제 결과 5종을 pg_temp.facilities에 넣는다. 이 연결에서는 facilities가 공용 테이블 대신 이 임시 테이블을 가리킨다 */
 async function loadTempFacilities(client) {
-  const rows = TYPES.flatMap((t) => parseCsv(readFileSync(join(ROOT, `data/processed/facilities_${t}.csv`), 'utf8')));
+  const rows = TYPES.flatMap((t) => parseCsv(readFileSync(join(ROOT, `data/processed/facilities_${t}.csv`), 'utf8'))).filter(
+    (r) => !(NO_TOILET_BELL && r.type === 'emergency_bell' && JSON.parse(r.attributes).place_type === TOILET),
+  );
   await client.query(`CREATE TEMP TABLE facilities (id serial PRIMARY KEY, type text NOT NULL, location geography(Point, 4326) NOT NULL)`);
   await client.query(
     `INSERT INTO pg_temp.facilities (type, location)
      SELECT t, ST_SetSRID(ST_MakePoint(x, y), 4326)::geography FROM unnest($1::text[], $2::float8[], $3::float8[]) AS u(t, y, x)`,
     [rows.map((r) => r.type), rows.map((r) => Number(r.lat)), rows.map((r) => Number(r.lng))],
+  );
+  await client.query(`CREATE INDEX ON pg_temp.facilities USING GIST (location)`);
+  await client.query(`ANALYZE pg_temp.facilities`);
+}
+
+/** --db --no-toilet-bell: 공용 facilities에서 화장실 비상벨만 뺀 사본을 pg_temp.facilities로 만든다. 공용 테이블은 읽기만 한다 */
+async function loadTempFacilitiesWithoutToiletBells(client) {
+  // CREATE TABLE AS에는 바인드 변수를 못 써서 고정 문자열(TOILET)을 그대로 넣는다
+  await client.query(
+    `CREATE TEMP TABLE facilities AS
+     SELECT id, type, location FROM public.facilities
+     WHERE NOT (type = 'emergency_bell' AND attributes->>'place_type' = '${TOILET}')`,
   );
   await client.query(`CREATE INDEX ON pg_temp.facilities USING GIST (location)`);
   await client.query(`ANALYZE pg_temp.facilities`);
@@ -139,11 +158,13 @@ let queryMs = 0;
 let queries = 0;
 try {
   if (!USE_DB) await loadTempFacilities(client);
+  else if (NO_TOILET_BELL) await loadTempFacilitiesWithoutToiletBells(client);
   if (WEIGHT_OVERRIDE) await loadTempWeights(client, WEIGHT_OVERRIDE);
   const src = await client.query(
     `SELECT count(*)::int AS n, (SELECT relpersistence FROM pg_class WHERE oid = 'facilities'::regclass) AS p FROM facilities`,
   );
-  console.log(`시설 ${src.rows[0].n.toLocaleString()}건 (${src.rows[0].p === 't' ? '정제 결과 → 임시 테이블' : 'DB facilities 테이블'})`);
+  const from = !USE_DB ? '정제 결과 → 임시 테이블' : NO_TOILET_BELL ? 'DB facilities → 임시 테이블' : 'DB facilities 테이블';
+  console.log(`시설 ${src.rows[0].n.toLocaleString()}건 (${from}${NO_TOILET_BELL ? ', 화장실 비상벨 뺌' : ''})`);
   weights = Object.fromEntries((await client.query(`SELECT code, weight FROM facility_types`)).rows.map((r) => [r.code, r.weight]));
   if (weights.street_light !== weights.security_light) throw new Error('가로등·보안등 가중치가 달라 상한을 같은 식으로 셀 수 없어요');
   console.log(
@@ -437,5 +458,6 @@ for (const [k, [name, w, opts]] of WEIGHT_SETS.entries()) {
   );
 }
 
-writeFileSync(join(ROOT, 'scripts/output/safety-score-summary.json'), JSON.stringify(summary, null, 2));
-console.log('\n요약: scripts/output/safety-score-summary.json');
+const summaryFile = `scripts/output/safety-score-summary${NO_TOILET_BELL ? '-no-toilet-bell' : ''}.json`;
+writeFileSync(join(ROOT, summaryFile), JSON.stringify(summary, null, 2));
+console.log(`\n요약: ${summaryFile}`);

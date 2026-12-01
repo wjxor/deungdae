@@ -110,3 +110,19 @@ export function signedScore(n: number): string {
 
 export const LEVEL_ORDER: SafetyLevel[] = ['safe', 'caution', 'danger']
 export const LEVEL_LABEL: Record<SafetyLevel, string> = { safe: '안전', caution: '주의', danger: '위험' }
+
+// 가로등·보안등 합친 개수를 두 경로로 비교한다 (FR-007, 2026-11-25 PR #104). 안심경로가 더 길어서 개수만 많아 보이지 않게 100m당 개수로 견준다.
+// 둘 중 큰 쪽의 10% 안이면 "비슷해요"다 — 이 문턱과 100m당 비교는 화면 PR에서 정한 값이다
+export type LightsCompare = 'more' | 'less' | 'similar'
+export const LIGHTS_SIMILAR_RATIO = 0.1
+
+export function lightsCompare(shortest: Route, safe: Route): LightsCompare {
+  const density = (r: Route) => (r.distanceM > 0 ? (r.facilityCounts.street_light + r.facilityCounts.security_light) / r.distanceM : 0)
+  const a = density(shortest)
+  const b = density(safe)
+  const biggest = Math.max(a, b)
+  if (biggest === 0 || Math.abs(a - b) / biggest < LIGHTS_SIMILAR_RATIO) return 'similar'
+  return b > a ? 'more' : 'less'
+}
+
+export const LIGHTS_COMPARE_LABEL: Record<LightsCompare, string> = { more: '많아요', less: '적어요', similar: '비슷해요' }

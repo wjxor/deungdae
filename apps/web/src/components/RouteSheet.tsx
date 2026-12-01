@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import type { FacilityType, Route, RouteType } from '../../../../shared/types'
-import { FACILITY_TYPES, ROUTE_FACILITY_VISIBLE } from '../lib/facilityIcon'
+import { FACILITY_TYPES } from '../lib/facilityIcon'
 import {
   LEVEL_LABEL,
   LEVEL_ORDER,
+  LIGHTS_COMPARE_LABEL,
   ROUTE_NAME,
   compareSentence,
   formatDistance,
@@ -12,6 +13,7 @@ import {
   levelMeters,
   levelRuns,
   levelShares,
+  lightsCompare,
   routeDiff,
   signedDistance,
   signedDuration,
@@ -92,8 +94,9 @@ export default function RouteSheet({ routes, selected, sameRoute, onSelect, onSt
   const index = ORDER.indexOf(snap)
 
   const near = route.facilityCounts
-  // 지도에 보이는 시설(안심벨·지구대)만 보여 준다. CCTV는 경로 화면 지도에 안 보여서 개수도 말하지 않는다
-  const nearTypes = FACILITY_TYPES.filter((type) => ROUTE_FACILITY_VISIBLE[type] && near[type] > 0)
+  // CCTV·안심벨·지구대는 개수로 보여 준다. 개수가 0인 종류는 줄을 빼고, 가로등·보안등은 개수 대신 두 경로를 견준 말로 알린다 (PR #104)
+  const nearTypes = FACILITY_TYPES.filter((type) => near[type] > 0)
+  const lights = sameRoute ? null : lightsCompare(routes.shortest, routes.safe)
 
   const cycle = () => setSnap(ORDER[(index + 1) % ORDER.length])
   const step = (delta: number) => setSnap(ORDER[Math.min(ORDER.length - 1, Math.max(0, index + delta))])
@@ -269,7 +272,7 @@ export default function RouteSheet({ routes, selected, sameRoute, onSelect, onSt
 
       {snap === 'full' && (
         <>
-          {nearTypes.length > 0 && (
+          {(nearTypes.length > 0 || lights) && (
             <div className="rs-sec">
               <h3>
                 경로 주변 안심시설<small>경로에서 {NEAR_M}m 안</small>
@@ -282,10 +285,18 @@ export default function RouteSheet({ routes, selected, sameRoute, onSelect, onSt
                     <b>{near[type]}곳</b>
                   </li>
                 ))}
+                {lights && (
+                  <li className="cmp">
+                    <span>
+                      가로등·보안등<small>안심경로가 최단경로보다 (100m당)</small>
+                    </span>
+                    <b>{LIGHTS_COMPARE_LABEL[lights]}</b>
+                  </li>
+                )}
               </ul>
             </div>
           )}
-          <p className="rs-note rs-sec">안전점수에는 CCTV·가로등·보안등도 반영돼요. 경로 화면 지도에는 안심벨·지구대만 보여요.</p>
+          <p className="rs-note rs-sec">안전점수에는 가로등·보안등도 반영돼요. 경로 화면 지도에는 안심벨·지구대만 보여요.</p>
           <div className="rs-sec">
             <h3>
               구간 구성<small>{ROUTE_NAME[sameRoute ? 'safe' : selected]} {formatDistance(route.distanceM)}</small>

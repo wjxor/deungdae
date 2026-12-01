@@ -1734,3 +1734,78 @@ button {
   font-size: 13px;
 }
 
+
+/* SOS 보호자 번호. 한 명만, 이 폰에만 저장한다 */
+.sos-guardian {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.sos-guardian label,
+.sos-guardian-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sos-guardian label {
+  flex-basis: 100%;
+}
+
+.sos-guardian strong {
+  font-size: 16px;
+}
+
+.sos-guardian-acts {
+  display: flex;
+  gap: 12px;
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.sos-guardian .sos-note {
+  flex-basis: 100%;
+}
+
+.sos-phone-row {
+  display: flex;
+  flex-basis: 100%;
+  gap: 8px;
+}
+
+.sos-phone-row input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px; /* iOS Safari는 16px 미만이면 입력칸을 누를 때 화면을 확대한다 */
+}
+
+.sos-phone-row button {
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sos-phone-row button:disabled {
+  background: var(--line);
+  color: var(--disabled);
+  cursor: default;
+}

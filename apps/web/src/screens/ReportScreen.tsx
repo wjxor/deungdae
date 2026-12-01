@@ -3,13 +3,18 @@ import type { LatLng, ReportType } from '../../../../shared/types'
 import KakaoMap from '../components/KakaoMap'
 import type { useDaylightMode } from '../hooks/useDaylightMode'
 import type { useGeolocation } from '../hooks/useGeolocation'
+import { createReport } from '../lib/api'
+import { ApiRequestError } from '../lib/apiError'
 import { DAEJEON_CENTER, isInDaejeonRect } from '../lib/geo'
 import { NO_FACILITIES } from '../lib/facilityIcon'
 
 type Props = {
+  token: string
   geo: ReturnType<typeof useGeolocation>
   daylight: ReturnType<typeof useDaylightMode>
   onBack: () => void
+  // 로그인이 만료됐거나 탈퇴한 회원의 토큰(401)이면 부른다. 화면은 로그아웃시키고 다시 로그인하라고 안내한다 (즐겨찾기와 같게)
+  onExpired: () => void
 }
 
 // 우범지역은 기준이 애매하고 범죄다발구역 데이터도 없어 뺐다 (2026-11-23 상협·승민)
@@ -21,8 +26,8 @@ const TYPES: { value: ReportType; label: string }[] = [
 
 const DESCRIPTION_MAX = 200
 
-// S4 위험 제보 (FR-009). 임시 화면이다 — 서버 `/reports`(API.md 6장)가 없어서 보내지 않고, 제보 로그인·사진·점수 반영은 팀이 정한 뒤 붙인다
-export default function ReportScreen({ geo, daylight, onBack }: Props) {
+// S4 위험 제보 (FR-009). 회원만 보내고 사진은 받지 않는다 (API.md 6장, 2026-11-23 PR #93). 점수 반영은 서버가 한다 (FR-010)
+export default function ReportScreen({ token, geo, daylight, onBack, onExpired }: Props) {
   const myLocation = geo.state.status === 'ready' ? geo.state.location : null
   // 지도를 눌러 고른 곳. 없으면 현재 위치를 쓴다
   const [picked, setPicked] = useState<LatLng | null>(null)
@@ -30,11 +35,13 @@ export default function ReportScreen({ geo, daylight, onBack }: Props) {
   const [type, setType] = useState<ReportType | null>(null)
   const [description, setDescription] = useState('')
   const [outside, setOutside] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  // 전송 중에는 [제보하기]를 막아 같은 제보가 두 번 가지 않게 한다 (승민 PR #95 댓글)
+  const [sending, setSending] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null)
 
   const location = picked ?? myLocation
   const center = heldCenter ?? location ?? DAEJEON_CENTER
-  const canSubmit = location !== null && type !== null && isInDaejeonRect(location)
+  const canSubmit = location !== null && type !== null && isInDaejeonRect(location) && !sending
 
   // 누른 자리로 지도가 옮겨 가지 않게 처음 누를 때의 중심을 붙잡아 둔다 (S1·S2와 같다)
   const pickOnMap = (point: LatLng, mapCenter: LatLng) => {
@@ -43,9 +50,32 @@ export default function ReportScreen({ geo, daylight, onBack }: Props) {
       return
     }
     setOutside(false)
-    setSubmitted(false)
+    setResult(null)
     setHeldCenter((held) => held ?? mapCenter)
     setPicked(point)
+  }
+
+  const submit = () => {
+    if (!location || !type || sending) return
+    setSending(true)
+    setResult(null)
+    createReport(token, { location, type, description: description.trim() || null }).then(
+      () => {
+        setSending(false)
+        // 같은 내용이 또 가지 않게 입력을 비운다. 위치는 그대로 둬 같은 곳에 다른 유형을 이어 올릴 수 있다
+        setType(null)
+        setDescription('')
+        setResult({ ok: true, message: '제보를 저장했어요. 알려 줘서 고마워요.' })
+      },
+      (e: unknown) => {
+        setSending(false)
+        if (e instanceof ApiRequestError && e.code === 'UNAUTHORIZED') {
+          onExpired()
+          return
+        }
+        setResult({ ok: false, message: e instanceof ApiRequestError ? e.message : '제보를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.' })
+      },
+    )
   }
 
   const useCurrent = () => {
@@ -114,7 +144,7 @@ export default function ReportScreen({ geo, daylight, onBack }: Props) {
               aria-checked={type === t.value}
               onClick={() => {
                 setType(t.value)
-                setSubmitted(false)
+                setResult(null)
               }}
             >
               {t.label}
@@ -130,14 +160,14 @@ export default function ReportScreen({ geo, daylight, onBack }: Props) {
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
-        {submitted && (
+        {result && (
           <p className="notice" role="status">
-            제보 저장은 아직 준비 중이에요. 지금은 화면만 볼 수 있어요.
+            {result.message}
           </p>
         )}
         <div className="acts">
-          <button type="button" className="route" disabled={!canSubmit} onClick={() => setSubmitted(true)}>
-            제보하기
+          <button type="button" className="route" disabled={!canSubmit} onClick={submit}>
+            {sending ? '보내는 중…' : '제보하기'}
           </button>
         </div>
       </section>

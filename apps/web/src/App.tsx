@@ -102,8 +102,19 @@ export default function App() {
   }
 
   // 제보는 회원만. 로그아웃·탈퇴로 회원이 아니게 되면 보여 주지 않고 지도 홈으로 둔다
-  if (screen === 'report' && auth.user) {
-    return <ReportScreen geo={geo} daylight={daylight} onBack={() => history.back()} />
+  if (screen === 'report' && auth.user && auth.token) {
+    return (
+      <ReportScreen
+        token={auth.token}
+        geo={geo}
+        daylight={daylight}
+        onBack={() => history.back()}
+        onExpired={() => {
+          auth.expire()
+          endSession()
+        }}
+      />
+    )
   }
 
   if (screen === 'route' && destination && trip) {

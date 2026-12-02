@@ -12,13 +12,14 @@ Python 3.12+ (pandas, GeoPandas) 전처리 노트북·스크립트를 둔다.
 | 데이터 | 출처 | 다운로드 방법 | 원본 건수 | 적재 건수 |
 |---|---|---|---|---|
 | 대전광역시 가로등 현황 | data.go.kr/data/15110054 | API — `street_light` → `raw/street_light.csv` | 43,082 | 43,082 |
-| 대전광역시 보안등 조회 | data.go.kr/data/15110685 | API — `security_light` → `raw/security_light.csv` | 28,579 | 28,579 |
-| 대전광역시 방범용 CCTV | data.go.kr/data/15109459 | API — `cctv` → `raw/cctv.csv` | 2,985 | 2,984 |
-| 행정안전부 안전비상벨 위치정보 | data.go.kr/data/15155046 | API — `emergency_bell` → `raw/emergency_bell.csv`. 전국 데이터라 대전 5개 구 기관코드로 나눠 조회 | 575 | 575 |
+| 대전광역시 보안등 조회 | data.go.kr/data/15110685 | API — `security_light` → `raw/security_light.csv` | 28,579 | 28,297 |
+| 대전광역시 방범용 CCTV | data.go.kr/data/15109459 | API — `cctv` → `raw/cctv.csv` | 2,985 | 2,860 |
+| 행정안전부 안전비상벨 위치정보 | data.go.kr/data/15155046 | API — `emergency_bell` → `raw/emergency_bell.csv`. 전국 데이터라 대전 5개 구 기관코드로 나눠 조회 | 575 | 572 |
 | 경찰청 전국 지구대·파출소 주소 | data.go.kr/data/15077036 | API — `police` → `raw/police.csv`. 전국을 받아 `시도청`이 `대전청`인 행만 저장 | 31 | 31 |
 | ~~국립중앙의료원 전국 약국 정보~~ (수집 안 함 — 24시 시설 제외, 2026-10-10) | data.go.kr/data/15000576 | | | |
 
 - 다운로드 방법의 이름은 아래 "원본 수집"의 `collect_raw_data.py` 인자
+- 적재 건수는 2026-11-30 정제 기준대로 다시 적재한 공용 DB 기준이다 (처음 적재 2026-10-26은 아래 "적재 결과" 표)
 - 원본 건수는 2026-09-30 근영 수집본(노션 "캡스톤" 3.2 `raw.zip`) 기준. 다시 수집하면 기관이 데이터를 갱신한 만큼 달라질 수 있다
 - 적재 건수는 `clean_facilities.py`로 정제한 뒤 남은 건수(아래 "정제"). DB에도 같은 건수가 들어 있다 (아래 "적재")
 
@@ -168,3 +169,14 @@ python data/load_facilities.py --commit --replace
 | 안심벨 | 575 |
 | 지구대·파출소 | 31 |
 | 합계 | 75,251 |
+
+다시 적재 결과 (2026-11-30 근영 `--commit --replace`, 2026-12-01 상협이 공용 DB에서 종류별 건수·지점 수와 `data_sources` 이력 행·`note`를 확인):
+
+| 종류 | 적재 건수 | 같은 좌표를 한 곳으로 |
+|---|---:|---:|
+| 가로등 | 43,082 | 43,082 |
+| 보안등 | 28,297 | 28,297 |
+| CCTV | 2,860 | 2,290 |
+| 안심벨 | 572 | 432 |
+| 지구대·파출소 | 31 | 31 |
+| 합계 | 74,842 | 74,132 |

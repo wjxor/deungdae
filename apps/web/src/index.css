@@ -353,6 +353,7 @@ button {
 
 .search-box input {
   flex: 1;
+  width: 0; /* input 기본 폭(20자)이 grid 열의 최소 폭으로 잡혀 안드로이드에서 화면 밖으로 밀리는 것을 막는다 */
   min-width: 0;
   border: 0;
   outline: 0;
@@ -1780,6 +1781,7 @@ button {
 
 .sos-phone-row input {
   flex: 1;
+  width: 0; /* 위 .search-box input과 같은 이유 */
   min-width: 0;
   height: 44px;
   box-sizing: border-box;

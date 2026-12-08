@@ -1,4 +1,4 @@
-import { allowedOrigins } from './app.setup.js';
+import { allowedOrigins } from './cors.js';
 
 describe('allowedOrigins', () => {
   it('CORS_ORIGINS가 없으면 개발 서버만', () => {

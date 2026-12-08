@@ -7,13 +7,13 @@ import type {
   SocialProvider,
   User,
 } from '../../../../shared/types.js';
-import { allowedOrigins } from '../app.setup.js';
 import {
   ApiException,
   externalApiError,
   invalidInput,
   unauthorized,
 } from '../common/api-exception.js';
+import { allowedOrigins } from '../common/cors.js';
 import { dbErrorText } from '../common/db-error.js';
 import type { User as UserRow } from '../generated/prisma/client.js';
 import { GoogleAuthClient } from '../google/google-auth.client.js';

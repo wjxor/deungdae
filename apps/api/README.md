@@ -117,6 +117,7 @@ apps/api/
     ├── common/
     │   ├── api-exception.ts  # 에러 응답 { error: { code, message } } (API.md 공통 규칙)
     │   ├── cors.ts           # CORS 허용 주소 (app.setup의 CORS와 로그인 redirectUri 확인이 같이 씀)
+    │   ├── social-profile.ts # 카카오·네이버·구글 회원 정보 모양, 닉네임이 비면 "등대 회원"
     │   ├── db-error.ts       # 로그에 남길 DB 에러 문장 (첫 줄만)
     │   ├── daejeon.ts        # 대전 범위 사각형, 주소가 대전인지
     │   ├── geo.ts            # 거리(m), "위도,경도" 읽기

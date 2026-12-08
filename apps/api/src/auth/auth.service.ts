@@ -15,6 +15,7 @@ import {
 } from '../common/api-exception.js';
 import { allowedOrigins } from '../common/cors.js';
 import { dbErrorText } from '../common/db-error.js';
+import type { SocialProfile } from '../common/social-profile.js';
 import type { User as UserRow } from '../generated/prisma/client.js';
 import { GoogleAuthClient } from '../google/google-auth.client.js';
 import { KakaoAuthClient } from '../kakao/kakao-auth.client.js';
@@ -22,7 +23,6 @@ import { NaverAuthClient } from '../naver/naver-auth.client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { signAccessToken, verifyAccessToken } from './jwt.js';
 import { isAllowedRedirectUri } from './redirect-uri.js';
-import type { SocialProfile } from './social-profile.js';
 
 /** HS256 비밀값 최소 길이. 짧으면 토큰을 맞혀 볼 수 있어 받지 않는다 */
 const MIN_SECRET_LENGTH = 32;

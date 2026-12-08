@@ -10,7 +10,7 @@ import {
 import {
   nicknameOrDefault,
   type SocialProfile,
-} from '../auth/social-profile.js';
+} from '../common/social-profile.js';
 
 const TOKEN_URL = 'https://nid.naver.com/oauth2.0/token';
 const PROFILE_URL = 'https://openapi.naver.com/v1/nid/me';

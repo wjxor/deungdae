@@ -10,7 +10,7 @@ import {
 import {
   nicknameOrDefault,
   type SocialProfile,
-} from '../auth/social-profile.js';
+} from '../common/social-profile.js';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';

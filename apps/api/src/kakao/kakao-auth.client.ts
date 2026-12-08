@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { externalApiError, unauthorized } from '../common/api-exception.js';
+import { DEFAULT_NICKNAME } from '../common/social-profile.js';
 
 const TOKEN_URL = 'https://kauth.kakao.com/oauth/token';
 const USER_ME_URL = 'https://kapi.kakao.com/v2/user/me';
@@ -10,9 +11,6 @@ const UNLINK_URL = 'https://kapi.kakao.com/v1/user/unlink';
 const TIMEOUT_MS = 5000;
 
 const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded;charset=utf-8';
-
-/** 카카오 닉네임이 비어 있을 때 쓰는 이름 */
-export const DEFAULT_NICKNAME = '등대 회원';
 
 const RETRY_LOGIN_MESSAGE = '카카오 로그인을 다시 해 주세요';
 const LOGIN_FAILURE_MESSAGE =

@@ -34,6 +34,7 @@ curl 'http://localhost:3000/api/facilities?bbox=36.35,127.33,36.37,127.36'
 - `JWT_SECRET`은 우리 로그인 토큰(HS256)의 서명 값이라 카카오·네이버·구글 로그인과 `GET·DELETE /api/auth/me`에 모두 필요하다. 32자 이상 무작위 값으로 두고, 로컬과 배포 값을 다르게 한다. 없거나 32자보다 짧으면 쓰지 않아(서버를 켤 때 경고 로그) 이 API들이 502 `EXTERNAL_API_ERROR`. 값을 바꾸면 이미 내준 토큰이 모두 401이 되어, 웹은 다음에 열 때 비회원으로 돌아간다 (다시 로그인)
 - 네이버·구글 로그인(`/api/auth/naver`·`/api/auth/google`, 탈퇴 재인증 포함)은 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`(네이버 개발자센터 앱), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`(구글 클라우드 OAuth 클라이언트)이 필요하다. 없으면 그 서비스의 로그인·탈퇴만 502. 콘솔 설정은 `docs/EXTERNAL_APIS.md`
 - 즐겨찾기(`/api/favorites`, API.md 5-1장)는 `FAVORITES_KEY`가 필요하다. 32바이트 무작위 값의 base64(`openssl rand -base64 32`)이고, 장소 정보를 암호화하는 데 쓴다. **로컬과 배포 서버(Vercel)에 같은 값**을 넣는다 — 같은 공용 DB를 써서, 다르면 한쪽에서 저장한 즐겨찾기를 다른 쪽이 못 읽는다(목록에서 빠지고 경고 로그). 없거나 32바이트가 아니면 서버를 켤 때 경고 로그를 남기고 즐겨찾기만 502 `EXTERNAL_API_ERROR`. 잃으면 저장된 즐겨찾기를 되살릴 수 없어서 학기 중에는 바꾸지 않는다
+- 경로 검색의 요청자 하루 한도(IP마다 카카오 도보 300건, API.md 3장)도 `FAVORITES_KEY`에서 키를 뽑는다. 키가 없거나 32바이트가 아니면 서버를 켤 때 경고 로그만 남기고 한도를 세지 않는다 — 배포(Production·Preview)에서 빠지면 남용 방지가 꺼진다. 로컬 서버는 요청자가 늘 `127.0.0.1`이라, 같은 키로 공용 DB를 쓰는 사람끼리 하루 300건을 같이 쓴다
 - 시크릿(카카오·네이버·구글)·어드민 키·`JWT_SECRET`·`FAVORITES_KEY`는 GitHub·노션에 적지 않는다. 어드민 키는 모든 사용자에게 관리자 권한으로 쓸 수 있는 키다
 
 ## DB 연결 (Supabase)
@@ -107,7 +108,7 @@ npx prisma migrate deploy
 
 ```
 apps/api/
-├── prisma/schema.prisma    # ERD Must 테이블 5개 + users + 즐겨찾기 2개 + reports
+├── prisma/schema.prisma    # ERD Must 테이블 5개 + users + 즐겨찾기 2개 + reports + walk_call_usage
 ├── prisma/migrations/      # DB에 적용하는 SQL (커밋함)
 ├── prisma.config.ts        # Prisma CLI 설정. 마이그레이션은 DIRECT_URL(Session pooler)로
 └── src/
@@ -121,12 +122,13 @@ apps/api/
     │   ├── db-error.ts       # 로그에 남길 DB 에러 문장 (첫 줄만)
     │   ├── daejeon.ts        # 대전 범위 사각형, 주소가 대전인지
     │   ├── geo.ts            # 거리(m), "위도,경도" 읽기
+    │   ├── requester-ip.ts   # 요청자 IP (x-forwarded-for 첫 값, IPv6는 /64) — 경로 검색 하루 한도용
     │   └── time.ts           # 한국 시간 ISO 문자열 (+09:00)
     ├── prisma/             # DB 연결 (DATABASE_URL, Transaction pooler)
     ├── kakao/              # 카카오 로컬 API(키워드·주소 검색)와 로그인(토큰 받기·사용자 정보·연결 끊기) 호출 (KAKAO_REST_API_KEY·KAKAO_CLIENT_SECRET·KAKAO_ADMIN_KEY)
     ├── naver/              # 네이버 로그인(토큰 받기·사용자 정보·토큰 삭제) 호출 (NAVER_CLIENT_ID·NAVER_CLIENT_SECRET)
     ├── google/             # 구글 로그인(토큰 받기·OpenID userinfo·토큰 취소) 호출 (GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET)
-    ├── walk/               # 도보 경로 호출과 캐시 (route_cache). 티맵으로 바꾸면 여기만
+    ├── walk/               # 도보 경로 호출과 캐시 (route_cache), 요청자별 하루 호출 한도 (walk_call_usage). 티맵으로 바꾸면 여기만
     ├── health/             # GET /api/health
     ├── daylight/           # GET /api/daylight (천문연 출몰시각 호출, sun_times 캐시) (KASI_API_KEY)
     ├── places/             # GET /api/places

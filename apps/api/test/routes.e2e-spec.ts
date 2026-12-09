@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -8,6 +9,7 @@ import { configureApp } from '../src/app.setup.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { KakaoWalkClient } from '../src/walk/kakao-walk.client.js';
+import { RATE_LIMITED_MESSAGE } from '../src/walk/walk-call-limit.service.js';
 import { toWalkRoute } from '../src/walk/kakao-walk.convert.js';
 import {
   DAEJEON_STATION,
@@ -16,11 +18,13 @@ import {
   walkFailed,
 } from './fixtures/kakao-walk.js';
 
-// 실제 카카오·DB 없이 돌도록 둘 다 가짜로 바꾼다. 경로 캐시는 늘 비어 있고, 안전점수 쿼리는 시설이 없는 것처럼 답한다
+// 실제 카카오·DB 없이 돌도록 둘 다 가짜로 바꾼다. 경로 캐시는 늘 비어 있고, 안전점수 쿼리는 시설이 없는 것처럼 답한다.
+// 요청자 하루 한도(`$executeRaw`)는 기본으로 센 것(영향 행 1)으로 답한다
 const fakeWalk = { walk: vi.fn() };
 const fakePrisma = {
   configured: true,
   $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
   $disconnect: vi.fn(),
   routeCache: {
     findUnique: vi.fn(() => Promise.resolve(null)),
@@ -31,12 +35,21 @@ const fakePrisma = {
 
 const BODY = { origin: DAEJEON_STATION, destination: WOOSONG, mode: 'night' };
 
+/** `$executeRaw`로 보낸 요청자 한도 INSERT의 요청자 키 목록 */
+const countedKeys = () =>
+  (fakePrisma.$executeRaw.mock.calls as unknown[][])
+    .filter((c) => (c[0] as string[]).join('?').includes('INSERT'))
+    .map((c) => c[1] as string);
+
 describe('POST /api/routes/search (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
     fakeWalk.walk.mockReset().mockResolvedValue(WALK_OK);
     fakePrisma.$queryRaw.mockReset().mockResolvedValue([]);
+    fakePrisma.$executeRaw.mockReset().mockResolvedValue(1);
+    // 요청자 키를 만드는 키. 저장소 .env와 상관없이 늘 있게 둔다
+    vi.stubEnv('FAVORITES_KEY', randomBytes(32).toString('base64'));
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PrismaService)
       .useValue(fakePrisma)
@@ -50,6 +63,7 @@ describe('POST /api/routes/search (e2e)', () => {
 
   afterEach(async () => {
     await app.close();
+    vi.unstubAllEnvs();
   });
 
   it('200으로 API.md 3장 형식을 답한다', async () => {
@@ -186,5 +200,43 @@ describe('POST /api/routes/search (e2e)', () => {
       .send(BODY)
       .expect(502);
     expect((res.body as ApiError).error.code).toBe('EXTERNAL_API_ERROR');
+  });
+
+  it('IP 하나가 하루 한도를 넘기면 429 RATE_LIMITED, 카카오는 부르지 않는다', async () => {
+    fakePrisma.$executeRaw.mockResolvedValue(0);
+    const res = await request(app.getHttpServer())
+      .post('/api/routes/search')
+      .set('X-Forwarded-For', '203.0.113.7')
+      .send(BODY)
+      .expect(429);
+    expect((res.body as ApiError).error).toEqual({
+      code: 'RATE_LIMITED',
+      message: RATE_LIMITED_MESSAGE,
+    });
+    expect(fakeWalk.walk).not.toHaveBeenCalled();
+  });
+
+  it('X-Forwarded-For가 다르면 다른 요청자 키로 세고, 키에 IP가 남지 않는다', async () => {
+    const search = (ip: string) =>
+      request(app.getHttpServer())
+        .post('/api/routes/search')
+        .set('X-Forwarded-For', ip)
+        .send(BODY)
+        .expect(200);
+    await search('203.0.113.7');
+    await search('203.0.113.7');
+    const first = countedKeys();
+    await search('198.51.100.2');
+    const second = countedKeys().slice(first.length);
+
+    // 검색 한 번에 최단·넓은 길 2건을 센다
+    expect(first).toHaveLength(4);
+    expect(new Set(first).size).toBe(1);
+    expect(second).toHaveLength(2);
+    expect(new Set(second).size).toBe(1);
+    expect(second[0]).not.toBe(first[0]);
+    const values = JSON.stringify(fakePrisma.$executeRaw.mock.calls);
+    expect(values).not.toContain('203.0.113.7');
+    expect(values).not.toContain('198.51.100.2');
   });
 });

@@ -1,5 +1,14 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+} from '@nestjs/common';
+import type { Request } from 'express';
 import type { RouteSearchResponse } from '../../../../shared/types.js';
+import { requesterIp } from '../common/requester-ip.js';
 import { parseRouteSearchRequest } from './route-search.request.js';
 import { RoutesService } from './routes.service.js';
 
@@ -7,10 +16,19 @@ import { RoutesService } from './routes.service.js';
 export class RoutesController {
   constructor(private readonly routes: RoutesService) {}
 
-  /** POST /api/routes/search (API.md 3장). 새로 만드는 것이 없어 201이 아니라 200 */
+  /**
+   * POST /api/routes/search (API.md 3장). 새로 만드는 것이 없어 201이 아니라 200.
+   * 요청자 IP는 카카오 도보 호출 하루 한도를 세는 데만 쓰고 저장하지 않는다
+   */
   @Post('search')
   @HttpCode(HttpStatus.OK)
-  search(@Body() body: unknown): Promise<RouteSearchResponse> {
-    return this.routes.search(parseRouteSearchRequest(body));
+  search(
+    @Body() body: unknown,
+    @Req() req: Request,
+  ): Promise<RouteSearchResponse> {
+    return this.routes.search(
+      parseRouteSearchRequest(body),
+      requesterIp(req.headers['x-forwarded-for'], req.socket.remoteAddress),
+    );
   }
 }

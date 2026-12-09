@@ -87,7 +87,13 @@ describe('RoutesService', () => {
       'SHORTEST',
       'BROAD_FIRST',
     ]);
-    expect(find).toHaveBeenCalledWith(DAEJEON_STATION, WOOSONG, 'SHORTEST');
+    expect(find).toHaveBeenCalledWith(
+      DAEJEON_STATION,
+      WOOSONG,
+      'SHORTEST',
+      [],
+      undefined,
+    );
     expect(rawScores).toHaveBeenCalledOnce();
     expect(rawScores.mock.calls[0][0]).toHaveLength(SEGMENTS * 2);
   });
@@ -170,6 +176,28 @@ describe('RoutesService', () => {
     expect(await errorOf(service.search(REQ))).toEqual({
       status: 503,
       code: 'QUOTA_EXCEEDED',
+    });
+  });
+
+  it('요청자 IP를 최단·넓은 길 호출에 모두 넘긴다', async () => {
+    const { service, find } = setup();
+    await service.search(REQ, '203.0.113.7');
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(find.mock.calls.map((c) => c[4])).toEqual([
+      '203.0.113.7',
+      '203.0.113.7',
+    ]);
+  });
+
+  it('넓은 길이 요청자 한도(429)에 걸리면 최단경로만 보여 주지 않고 429', async () => {
+    const { service } = setup({
+      broadRoute: Promise.reject(
+        new ApiException(429, 'RATE_LIMITED', '오늘 이 네트워크에서 새 경로를 많이 찾아 더 찾을 수 없어요'),
+      ),
+    });
+    expect(await errorOf(service.search(REQ, '203.0.113.7'))).toEqual({
+      status: 429,
+      code: 'RATE_LIMITED',
     });
   });
 
@@ -364,6 +392,15 @@ describe('RoutesService A 보강 (FR-006)', () => {
     expect(res.routes[1]).toMatchObject({ distanceM: 400, safetyScore: 100 });
   });
 
+  it('A 보강 경유지 호출에도 요청자 IP를 넘긴다', async () => {
+    const { service, find } = setupAugment({ baseRaw: 5, viaRaw: 10 });
+    await service.search(REQ_NEAR, '203.0.113.7');
+    expect(find).toHaveBeenCalledTimes(4);
+    expect(find.mock.calls.map((c: unknown[]) => c[4])).toEqual(
+      Array(4).fill('203.0.113.7'),
+    );
+  });
+
   it('겹치지 않아도 높은 점수가 70점 미만이면 보강한다', async () => {
     const { service, waypointCandidates } = setupAugment({
       broadRoute: apart,
@@ -416,6 +453,21 @@ describe('RoutesService A 보강 (FR-006)', () => {
     );
     const { service } = setupAugment({ viaRoute: () => Promise.reject(quota) });
     const res = await service.search(REQ_NEAR);
+    expect(res.sameRoute).toBe(true);
+    expect(res.routes[1].distanceM).toBe(SHORTEST.distanceM);
+  });
+
+  it('경유지 경로가 요청자 한도(429)에 걸려도 B안 결과로 답한다', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const limited = new ApiException(
+      429,
+      'RATE_LIMITED',
+      '오늘 이 네트워크에서 새 경로를 많이 찾아 더 찾을 수 없어요',
+    );
+    const { service } = setupAugment({
+      viaRoute: () => Promise.reject(limited),
+    });
+    const res = await service.search(REQ_NEAR, '203.0.113.7');
     expect(res.sameRoute).toBe(true);
     expect(res.routes[1].distanceM).toBe(SHORTEST.distanceM);
   });

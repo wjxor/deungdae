@@ -59,8 +59,15 @@ export class RoutesService {
     private readonly scores: SafetyScoreService,
   ) {}
 
-  /** 출발 → 도착 최단·안심 경로. `mode`는 추천(`recommended`)만 바꾼다 */
-  async search(req: RouteSearchRequest): Promise<RouteSearchResponse> {
+  /**
+   * 출발 → 도착 최단·안심 경로. `mode`는 추천(`recommended`)만 바꾼다
+   *
+   * @param requesterIp `requesterIp()`로 정리한 요청자. 카카오를 부를 때마다 하루 한도를 센다 (`WalkRouteService.find`)
+   */
+  async search(
+    req: RouteSearchRequest,
+    requesterIp?: string | null,
+  ): Promise<RouteSearchResponse> {
     if (!isInDaejeonRect(req.origin) || !isInDaejeonRect(req.destination)) {
       throw new ApiException(
         HttpStatus.BAD_REQUEST,
@@ -69,9 +76,9 @@ export class RoutesService {
       );
     }
 
-    const walks = await this.findCandidates(req);
+    const walks = await this.findCandidates(req, requesterIp);
     const [shortest, ...others] = await this.score(walks);
-    const augmented = await this.augment(req, shortest, others);
+    const augmented = await this.augment(req, shortest, others, requesterIp);
     const safe = pickSafe(shortest, [...others, ...augmented]);
     return {
       recommended: req.mode === 'night' ? 'safe' : 'shortest',
@@ -82,13 +89,16 @@ export class RoutesService {
 
   /**
    * 최단경로와 안심경로 후보를 함께 부른다 (첫 번째가 최단). 최단경로가 실패하면 그 에러를 그대로 던진다.
-   * 후보만 못 찾았으면(4xx) 그 후보를 빼고, 한도 초과·카카오 장애(5xx)는 최단경로만 보여 주지 않고 에러로 알린다
+   * 후보만 못 찾았으면(4xx) 그 후보를 빼고, 한도 초과(요청자 한도 429 포함)·카카오 장애(5xx)는 최단경로만 보여 주지 않고 에러로 알린다
    */
-  private async findCandidates(req: RouteSearchRequest): Promise<WalkRoute[]> {
+  private async findCandidates(
+    req: RouteSearchRequest,
+    requesterIp: string | null | undefined,
+  ): Promise<WalkRoute[]> {
     const [shortest, ...others] = await Promise.allSettled([
-      this.walk.find(req.origin, req.destination, 'SHORTEST'),
+      this.walk.find(req.origin, req.destination, 'SHORTEST', [], requesterIp),
       ...SAFE_CANDIDATE_MODES.map((mode) =>
-        this.walk.find(req.origin, req.destination, mode),
+        this.walk.find(req.origin, req.destination, mode, [], requesterIp),
       ),
     ]);
     if (shortest.status === 'rejected') throw shortest.reason;
@@ -105,13 +115,14 @@ export class RoutesService {
    * A 보강 (FR-006, 2026-11-23 PR #93 — 승민 안). 최단·큰길이 거의 같은 길이거나 둘 중 높은 점수도 기준보다 낮으면,
    * 기준 경로(최단·큰길)마다 근처 안심시설 밀집 지점 1~3개를 경유지로 넣은 경로를 같은 `route_mode`로 더 부른다.
    * 카카오는 검색당 최대 2건 더 쓴다(최대 4건). 왔던 길을 되돌아가는 경유지 경로는 뺀다.
-   * 보강은 덤이라, 경유지 조회·카카오·점수 중 무엇이 실패해도 검색은 실패시키지 않고 B안 후보로만 고른다 (2026-11-24 상협).
+   * 보강은 덤이라, 경유지 조회·카카오(요청자 한도 429 포함)·점수 중 무엇이 실패해도 검색은 실패시키지 않고 B안 후보로만 고른다 (2026-11-24 상협).
    * 조건 숫자는 2026-11-24 정했고(PR #101), 경유지를 고르는 나머지 값은 실험 값 그대로다 (`waypoints.ts`)
    */
   private async augment(
     req: RouteSearchRequest,
     shortest: ScoredRoute,
     others: ScoredRoute[],
+    requesterIp: string | null | undefined,
   ): Promise<ScoredRoute[]> {
     const broad = others[0];
     const overlap = broad
@@ -152,7 +163,13 @@ export class RoutesService {
 
       const results = await Promise.allSettled(
         targets.map((t) =>
-          this.walk.find(req.origin, req.destination, t.mode, t.waypoints),
+          this.walk.find(
+            req.origin,
+            req.destination,
+            t.mode,
+            t.waypoints,
+            requesterIp,
+          ),
         ),
       );
       const failed = results.filter((r) => r.status === 'rejected');
@@ -212,9 +229,16 @@ function errorCode(e: unknown): string {
   return e instanceof Error ? e.name : 'unknown';
 }
 
-/** 4xx ApiException인지 (그 후보로는 경로를 못 찾음) */
+/**
+ * 그 후보로는 경로를 못 찾았는지 (4xx ApiException). 요청자 한도(429)는 빼서 에러로 알린다 —
+ * 경로가 없는 게 아니라 더 부르지 못한 것이라 최단경로를 "같은 길"로 보여 주면 틀린 안내가 된다
+ */
 function isClientError(e: unknown): boolean {
-  return e instanceof ApiException && e.getStatus() < 500;
+  return (
+    e instanceof ApiException &&
+    e.getStatus() < 500 &&
+    e.getStatus() !== HttpStatus.TOO_MANY_REQUESTS
+  );
 }
 
 /** 점수를 매긴 후보를 응답의 `Route`로. 경로 등급도 구간과 같은 기준이라 화면이 기준값을 따로 두지 않는다 */

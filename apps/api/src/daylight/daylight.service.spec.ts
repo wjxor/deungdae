@@ -4,7 +4,11 @@ import {
 } from '../../test/fixtures/kasi-rise-set.js';
 import { externalApiError } from '../common/api-exception.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { DaylightService, isNight } from './daylight.service.js';
+import {
+  DaylightService,
+  isNight,
+  KASI_FAILURE_MEMO_MS,
+} from './daylight.service.js';
 import type { KasiRiseSetClient } from './kasi-rise-set.client.js';
 
 const SUN_TIMES = { sunrise: SUNRISE_20261025, sunset: SUNSET_20261025 };
@@ -123,12 +127,59 @@ describe('DaylightService', () => {
     expect(kasi.riseSet).toHaveBeenLastCalledWith('2026-10-26', '대전');
   });
 
-  it('천문연이 실패하면 502를 그대로 던지고, 다음 요청은 다시 부른다', async () => {
+  it('천문연이 실패하면 502를 던지고, 60초 안의 다음 요청은 천문연을 다시 부르지 않고 같은 502로 답한다', async () => {
+    const { service, kasi, sunTime } = setup();
+    const failure = externalApiError('실패');
+    kasi.riseSet.mockRejectedValueOnce(failure);
+    await expect(service.today()).rejects.toBe(failure);
+    vi.advanceTimersByTime(KASI_FAILURE_MEMO_MS - 1000);
+    await expect(service.today()).rejects.toBe(failure);
+    expect(kasi.riseSet).toHaveBeenCalledTimes(1);
+    expect(sunTime.findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('실패 뒤 60초가 지나면 다시 부른다', async () => {
     const { service, kasi } = setup();
     kasi.riseSet.mockRejectedValueOnce(externalApiError('실패'));
     await expect(service.today()).rejects.toMatchObject({ status: 502 });
+    vi.advanceTimersByTime(KASI_FAILURE_MEMO_MS);
     await expect(service.today()).resolves.toMatchObject({ isNight: true });
     expect(kasi.riseSet).toHaveBeenCalledTimes(2);
+  });
+
+  it('실패를 기억하는 중에도 날짜가 바뀌면 바로 새로 부른다', async () => {
+    const { service, kasi } = setup();
+    setNow('2026-10-25T23:59:50');
+    kasi.riseSet.mockRejectedValueOnce(externalApiError('실패'));
+    await expect(service.today()).rejects.toMatchObject({ status: 502 });
+    setNow('2026-10-26T00:00:10');
+    await service.today();
+    expect(kasi.riseSet).toHaveBeenCalledTimes(2);
+    expect(kasi.riseSet).toHaveBeenLastCalledWith('2026-10-26', '대전');
+  });
+
+  it('실패한 조회를 기다리던 동시 요청도 천문연을 한 번만 부른다', async () => {
+    const { service, kasi } = setup();
+    kasi.riseSet.mockRejectedValueOnce(externalApiError('실패'));
+    const results = await Promise.allSettled([
+      service.today(),
+      service.today(),
+      service.today(),
+    ]);
+    expect(results.map((r) => r.status)).toEqual([
+      'rejected',
+      'rejected',
+      'rejected',
+    ]);
+    expect(kasi.riseSet).toHaveBeenCalledTimes(1);
+  });
+
+  it('같은 날 성공한 값은 60초가 지나도 다시 부르지 않는다', async () => {
+    const { service, kasi } = setup();
+    await service.today();
+    vi.advanceTimersByTime(KASI_FAILURE_MEMO_MS * 10);
+    await service.today();
+    expect(kasi.riseSet).toHaveBeenCalledTimes(1);
   });
 
   it('DATABASE_URL이 없으면 DB 없이 천문연 값만 쓴다', async () => {

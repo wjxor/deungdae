@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { KakaoWalkClient } from './kakao-walk.client.js';
 import { RouteCacheService } from './route-cache.service.js';
+import { WalkCallLimitService } from './walk-call-limit.service.js';
 import { WalkRouteService } from './walk-route.service.js';
 
 /**
@@ -8,7 +9,12 @@ import { WalkRouteService } from './walk-route.service.js';
  * 이 모듈의 카카오 호출만 티맵 보행자 API로 바꾸기 위해서다 (CLAUDE.md)
  */
 @Module({
-  providers: [KakaoWalkClient, RouteCacheService, WalkRouteService],
+  providers: [
+    KakaoWalkClient,
+    RouteCacheService,
+    WalkCallLimitService,
+    WalkRouteService,
+  ],
   exports: [WalkRouteService],
 })
 export class WalkModule {}

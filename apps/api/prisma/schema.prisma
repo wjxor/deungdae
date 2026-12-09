@@ -1,4 +1,5 @@
 // 등대 DB 스키마. docs/ERD.md의 Must 테이블 5개 + users(FR-011, 2026-11-12 카카오 로그인) + 즐겨찾기 2개(FR-012, 2026-11-22) + reports(FR-009, 2026-11-23)
+// + walk_call_usage(요청자별 하루 도보 호출 수, 2026-12-09)
 // 테이블·컬럼은 snake_case, 모델·필드는 PascalCase·camelCase (@@map·@map)
 // DB 접속 주소는 이 파일이 아니라 prisma.config.ts에 있다 (Prisma 7)
 
@@ -159,4 +160,14 @@ model Report {
   @@index([location], type: Gist)
   @@index([createdAt])
   @@map("reports")
+}
+
+// 요청자(IP)별 하루 카카오 도보 호출 수 (2026-12-09). 익명 경로 검색 하나가 카카오 하루 한도를 다 쓰지 못하게 센다. IP·좌표는 두지 않는다
+model WalkCallUsage {
+  requesterKey String   @map("requester_key") // HMAC-SHA256(한국 날짜|IP) hex. 키는 FAVORITES_KEY에서 HKDF로 뽑는다
+  day          DateTime @db.Date // 한국 날짜
+  calls        Int      @default(0)
+
+  @@id([requesterKey, day])
+  @@map("walk_call_usage")
 }

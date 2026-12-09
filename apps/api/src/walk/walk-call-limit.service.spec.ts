@@ -122,7 +122,33 @@ describe('WalkCallLimitService.consume', () => {
     vi.setSystemTime(new Date('2026-12-09T15:00:00Z')); // 한국 12/10 00:00
     await service.consume('203.0.113.7');
     expect(deleteCalls()).toHaveLength(2);
+    expect(deleteCalls()[1].values).toEqual(['2026-12-10']);
     expect(insertCalls().at(-1)?.values).toContain('2026-12-10');
+    // 같은 IP라도 날짜가 바뀌면 다른 요청자 키로 센다
+    expect(insertCalls()[0].values[0]).not.toBe(
+      insertCalls().at(-1)?.values[0],
+    );
+  });
+
+  it('지난 날짜 행 지우기만 실패해도 셈 결과는 그대로 쓴다 (한도를 넘겼으면 429)', async () => {
+    const { service, executeRaw } = setup();
+    executeRaw.mockImplementation((strings: TemplateStringsArray) =>
+      strings.join('?').includes('DELETE')
+        ? Promise.reject(new Error('lock timeout'))
+        : Promise.resolve(0),
+    );
+    expect((await errorOf(service.consume('203.0.113.7'))).status).toBe(429);
+  });
+
+  it('지난 날짜 행 지우기가 실패하면 다음 셈에서 다시 지운다', async () => {
+    const { service, executeRaw, deleteCalls } = setup();
+    executeRaw.mockImplementationOnce(() => Promise.resolve(1));
+    executeRaw.mockImplementationOnce(() =>
+      Promise.reject(new Error('lock timeout')),
+    );
+    await service.consume('203.0.113.7');
+    await service.consume('203.0.113.7');
+    expect(deleteCalls()).toHaveLength(2);
   });
 
   it('DB가 실패하면 막지 않는다 (표를 넣기 전 배포 포함)', async () => {

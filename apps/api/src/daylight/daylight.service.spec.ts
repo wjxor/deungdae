@@ -174,6 +174,15 @@ describe('DaylightService', () => {
     expect(kasi.riseSet).toHaveBeenCalledTimes(1);
   });
 
+  it('실패 뒤 같은 날 안에서 서버 시계가 뒤로 가면 기억을 끝내고 다시 부른다', async () => {
+    const { service, kasi } = setup();
+    kasi.riseSet.mockRejectedValueOnce(externalApiError('실패'));
+    await expect(service.today()).rejects.toMatchObject({ status: 502 });
+    setNow('2026-10-25T21:20:00');
+    await expect(service.today()).resolves.toMatchObject({ isNight: true });
+    expect(kasi.riseSet).toHaveBeenCalledTimes(2);
+  });
+
   it('같은 날 성공한 값은 60초가 지나도 다시 부르지 않는다', async () => {
     const { service, kasi } = setup();
     await service.today();

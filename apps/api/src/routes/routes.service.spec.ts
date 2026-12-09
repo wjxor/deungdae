@@ -192,7 +192,11 @@ describe('RoutesService', () => {
   it('넓은 길이 요청자 한도(429)에 걸리면 최단경로만 보여 주지 않고 429', async () => {
     const { service } = setup({
       broadRoute: Promise.reject(
-        new ApiException(429, 'RATE_LIMITED', '오늘 이 네트워크에서 새 경로를 많이 찾아 더 찾을 수 없어요'),
+        new ApiException(
+          429,
+          'RATE_LIMITED',
+          '오늘 이 네트워크에서 새 경로를 많이 찾아 더 찾을 수 없어요',
+        ),
       ),
     });
     expect(await errorOf(service.search(REQ, '203.0.113.7'))).toEqual({

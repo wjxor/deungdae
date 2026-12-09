@@ -1,6 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { LatLng } from '../../../../shared/types.js';
-import { invalidInput } from '../common/api-exception.js';
+import { ApiException, invalidInput } from '../common/api-exception.js';
 import {
   KakaoWalkClient,
   type KakaoRouteMode,
@@ -41,7 +41,8 @@ export class WalkRouteService {
    * 경유지(A 보강)도 소수점 4자리로 반올림해 캐시 키와 카카오 호출에 같이 쓴다
    *
    * @param requesterIp `requesterIp()`로 정리한 요청자. 카카오를 부를 때 하루 한도를 센다 (없으면 세지 않음)
-   * @throws ApiException 429 `RATE_LIMITED` — 캐시에 없는데 그 요청자가 오늘 300건을 다 씀
+   * @throws ApiException 429 `RATE_LIMITED` — 캐시에 없는데 그 요청자가 오늘 300건을 다 씀.
+   *   같은 경로를 먼저 부른 다른 요청자가 한도에 걸린 것이면 이 요청자 몫으로 다시 부른다
    */
   find(
     origin: LatLng,
@@ -66,7 +67,14 @@ export class WalkRouteService {
       waypoints: vias,
     });
     const pending = this.inFlight.get(key);
-    if (pending) return pending;
+    if (pending) {
+      // 함께 기다린 호출이 앞 요청자의 하루 한도(429)에 걸렸으면 남의 429를 받지 않게 이 요청자 몫으로 다시 부른다.
+      // find를 다시 거쳐서 다시 부르는 요청끼리도 호출 하나를 같이 기다린다
+      return pending.catch((e: unknown) => {
+        if (!isRateLimited(e)) throw e;
+        return this.find(start, end, routeMode, vias, requesterIp);
+      });
+    }
 
     const loading = this.load(
       key,
@@ -122,4 +130,11 @@ export class WalkRouteService {
     });
     return route;
   }
+}
+
+/** 요청자 하루 한도(429 `RATE_LIMITED`)에 걸린 에러인지 */
+function isRateLimited(e: unknown): boolean {
+  return (
+    e instanceof ApiException && e.getStatus() === HttpStatus.TOO_MANY_REQUESTS
+  );
 }

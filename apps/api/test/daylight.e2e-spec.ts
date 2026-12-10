@@ -60,4 +60,18 @@ describe('GET /api/daylight (e2e)', () => {
       .expect(502);
     expect((res.body as ApiError).error.code).toBe('EXTERNAL_API_ERROR');
   });
+
+  it('천문연이 실패한 뒤 60초 안의 요청은 천문연을 다시 부르지 않고 502', async () => {
+    fakeKasi.riseSet.mockRejectedValue(externalApiError('실패'));
+    for (let i = 0; i < 2; i++) {
+      const res = await request(app.getHttpServer())
+        .get('/api/daylight')
+        .expect(502);
+      expect((res.body as ApiError).error).toEqual({
+        code: 'EXTERNAL_API_ERROR',
+        message: '실패',
+      });
+    }
+    expect(fakeKasi.riseSet).toHaveBeenCalledTimes(1);
+  });
 });

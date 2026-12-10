@@ -1,6 +1,6 @@
 # 등대 — ERD
 
-작성일: 2026-10-03 · 갱신: 2026-12-03 · 상태: 공용 DB에 들어간 스키마와 같다 (마지막 마이그레이션 `20261124120000_reporter_key`). 초안 v0.1은 2026-10-11 팀 리뷰를 거쳐 확정했다 (PR #6)
+작성일: 2026-10-03 · 갱신: 2026-12-09 · 상태: 공용 DB에 들어간 스키마와 같다 (마지막 마이그레이션 `20261124120000_reporter_key`). 2026-12-09에 더한 `walk_call_usage`(`20261209120000_walk_call_usage`)는 merge·배포 뒤 공용 DB에 넣는다. 초안 v0.1은 2026-10-11 팀 리뷰를 거쳐 확정했다 (PR #6)
 기준: [REQUIREMENTS](REQUIREMENTS.md), [API 명세](API.md), [데이터 검증 결과](../data/validation/README.md)
 
 DB는 PostgreSQL + PostGIS (Supabase), 스키마 관리는 Prisma 마이그레이션.
@@ -57,6 +57,11 @@ erDiagram
         timestamptz created_at
         timestamptz expires_at
     }
+    walk_call_usage {
+        text requester_key PK "HMAC(날짜, IP)"
+        date day PK "한국 날짜"
+        int calls
+    }
     sun_times {
         date date PK
         text region PK "대전"
@@ -104,6 +109,7 @@ erDiagram
 | Must | `data_sources` | (적재 이력) | — |
 | Must | `facilities` | FR-002·006 | `GET /facilities`, `POST /routes/search` |
 | Must | `route_cache` | FR-004·006·007 | `POST /routes/search` |
+| 운영 | `walk_call_usage` | FR-004·006 (카카오 한도 보호) | `POST /routes/search` (2026-12-09) |
 | Must | `sun_times` | FR-005 | `GET /daylight` |
 | Could | `users` | FR-011 | `/auth/kakao`, `/auth/me` (2026-11-13 생성) |
 | Could | `favorite_places`·`favorite_routes` | FR-012, NFR-004 | `/favorites` (2026-11-22) |
@@ -213,6 +219,21 @@ erDiagram
 - 안전점수·구간 색상은 저장하지 않고 요청마다 계산한다. 시설 데이터와 가중치가 바뀌면 저장해 둔 점수가 틀려지기 때문
 - 출발·도착은 집 주소일 수 있는 위치정보다. 키는 해시로만 두고 사용자와 연결하지 않으며 만료된 행은 지운다 (NFR-004)
 - 구현 (2026-10-25, `apps/api/src/walk/`): 반올림한 좌표를 카카오 호출에도 그대로 써서 저장한 응답과 키가 늘 맞는다. `status`가 `OK`인 응답만 저장하고(경로를 못 찾은 응답은 저장하지 않음) 새 응답을 저장할 때 만료된 행을 같이 지운다. DB가 없거나 안 되면 캐시 없이 카카오를 부른다
+
+### `walk_call_usage` — 요청자별 하루 도보 호출 수
+
+경로 검색(`POST /routes/search`)은 로그인 없이 쓴다. 그래서 한 요청자가 좌표를 바꿔 가며 검색하면 캐시에 없는 요청마다 카카오를 불러 하루 무료 한도 1,000건을 혼자 다 쓸 수 있다. 서버는 캐시에 없어 카카오를 부르기 직전에 요청자(IP)마다 한국 날짜 하루 300건까지 센다 (2026-12-09, API.md 3장). Vercel 함수는 실행 단위마다 메모리가 따로라서 `route_cache`처럼 DB에 둔다.
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| `requester_key` | text | PK | HMAC-SHA256(`한국 날짜\|요청자 IP`) hex. IPv6는 앞 64비트로 묶는다. 키는 `FAVORITES_KEY`에서 HKDF로 뽑아 DB에 없다 |
+| `day` | date | PK | 한국 날짜 |
+| `calls` | integer | 기본 0 | 그날 카카오를 부른 수. 300에서 멈춘다 |
+
+- IP는 저장하지 않는다. 날짜를 키에 같이 넣어 같은 IP도 날마다 키가 달라서 날짜끼리 이어 볼 수 없다
+- 구현 (`apps/api/src/walk/walk-call-limit.service.ts`): `INSERT … ON CONFLICT DO UPDATE SET calls = calls + 1 WHERE calls < 300` 한 문장으로 센다. 영향 행이 0이면 그 요청자는 오늘 300건을 다 쓴 것이라 429 `RATE_LIMITED`로 답한다. 동시에 와도 DB가 행을 잠가 300을 넘지 않는다
+- 서버 인스턴스마다 한국 날짜가 바뀐 뒤 처음 셀 때 지난 날짜 행을 지워 하루치만 남는다
+- DB가 없거나 이 테이블이 없거나 쿼리가 실패하면 세지 않고 통과시킨다. 그래서 공용 DB에 넣는 것이 merge 전이든 뒤든 검색이 막히지 않는다
 
 ### `sun_times` — 일출·일몰 캐시 (FR-005)
 

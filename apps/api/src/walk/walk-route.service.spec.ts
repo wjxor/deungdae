@@ -4,12 +4,14 @@ import {
   WOOSONG,
   walkFailed,
 } from '../../test/fixtures/kakao-walk.js';
+import { HttpStatus } from '@nestjs/common';
 import { ApiException } from '../common/api-exception.js';
 import type {
   KakaoWalkClient,
   KakaoWalkResponse,
 } from './kakao-walk.client.js';
 import type { RouteCacheService } from './route-cache.service.js';
+import type { WalkCallLimitService } from './walk-call-limit.service.js';
 import { WalkRouteService } from './walk-route.service.js';
 
 /** 가짜 카카오와 메모리 캐시로 만든 WalkRouteService */
@@ -23,12 +25,22 @@ function setup(kakaoResponse: () => Promise<KakaoWalkResponse>) {
       return Promise.resolve();
     }),
   };
+  const limit = { consume: vi.fn((_ip?: string | null) => Promise.resolve()) };
   const service = new WalkRouteService(
     { walk } as unknown as KakaoWalkClient,
     cache as unknown as RouteCacheService,
+    limit as unknown as WalkCallLimitService,
   );
-  return { service, walk, cache, store };
+  return { service, walk, cache, store, limit };
 }
+
+/** 요청자 한도를 넘겼을 때 WalkCallLimitService가 던지는 에러 */
+const limited = () =>
+  new ApiException(
+    HttpStatus.TOO_MANY_REQUESTS,
+    'RATE_LIMITED',
+    '오늘 이 네트워크에서 새 경로를 많이 찾아 더 찾을 수 없어요',
+  );
 
 const ok = () => Promise.resolve(WALK_OK);
 
@@ -143,5 +155,46 @@ describe('WalkRouteService', () => {
     const route = await service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST');
     expect(route.path).toHaveLength(17);
     expect(walk).toHaveBeenCalledTimes(2);
+  });
+
+  it('캐시에 없으면 카카오를 부르기 전에 요청자 IP로 한도를 센다', async () => {
+    const { service, walk, limit } = setup(ok);
+    await service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '203.0.113.7');
+
+    expect(limit.consume).toHaveBeenCalledWith('203.0.113.7');
+    expect(limit.consume.mock.invocationCallOrder[0]).toBeLessThan(
+      walk.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('한도를 넘기면 카카오를 부르지 않고 429를 그대로 던진다', async () => {
+    const { service, walk, limit } = setup(ok);
+    limit.consume.mockRejectedValue(limited());
+
+    const e = await service
+      .find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '203.0.113.7')
+      .catch((err: unknown) => err);
+    expect((e as ApiException).getStatus()).toBe(429);
+    expect((e as ApiException).getResponse()).toMatchObject({
+      error: { code: 'RATE_LIMITED' },
+    });
+    expect(walk).not.toHaveBeenCalled();
+  });
+
+  it('캐시에 있으면 한도를 세지 않는다 — 한도에 걸린 요청자도 이미 찾은 경로는 받는다', async () => {
+    const { service, walk, limit } = setup(ok);
+    await service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '198.51.100.2');
+    limit.consume.mockRejectedValue(limited());
+
+    const route = await service.find(
+      DAEJEON_STATION,
+      WOOSONG,
+      'SHORTEST',
+      [],
+      '203.0.113.7',
+    );
+    expect(route.path).toHaveLength(17);
+    expect(limit.consume).toHaveBeenCalledTimes(1);
+    expect(walk).toHaveBeenCalledTimes(1);
   });
 });

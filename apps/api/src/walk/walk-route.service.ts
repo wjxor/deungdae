@@ -12,6 +12,7 @@ import {
   roundLatLng,
   routeCacheKey,
 } from './route-cache.service.js';
+import { WalkCallLimitService } from './walk-call-limit.service.js';
 
 const PROVIDER = 'kakao';
 
@@ -19,7 +20,8 @@ const PROVIDER = 'kakao';
  * 도보 경로 하나를 찾는다 (FR-004·006). 같은 요청은 카카오를 한 번만 부른다.
  * - 좌표를 소수점 4자리로 반올림해 캐시 키와 카카오 호출에 같이 쓴다
  * - DB 캐시(`route_cache`, 24시간)에 있으면 카카오를 부르지 않는다. 한도를 넘긴 날에도 캐시에 있는 요청은 답한다
- * - 같은 요청이 동시에 오면 먼저 온 호출 하나를 같이 기다린다 (서버 한 대 안에서)
+ * - 캐시에 없어 카카오를 부를 때만 요청자 몫을 센다 (`WalkCallLimitService`, 하루 300건). 캐시에 있는 요청은 세지도 막지도 않는다
+ * - 같은 요청이 동시에 오면 먼저 온 호출 하나를 같이 기다린다 (서버 한 대 안에서). 같이 기다린 요청자는 세지 않는다
  */
 @Injectable()
 export class WalkRouteService {
@@ -31,17 +33,22 @@ export class WalkRouteService {
   constructor(
     private readonly kakao: KakaoWalkClient,
     private readonly cache: RouteCacheService,
+    private readonly limit: WalkCallLimitService,
   ) {}
 
   /**
    * 출발 → (경유지 →) 도착 도보 경로. 실패는 API.md 에러 코드(ApiException)로 던진다.
    * 경유지(A 보강)도 소수점 4자리로 반올림해 캐시 키와 카카오 호출에 같이 쓴다
+   *
+   * @param requesterIp `requesterIp()`로 정리한 요청자. 카카오를 부를 때 하루 한도를 센다 (없으면 세지 않음)
+   * @throws ApiException 429 `RATE_LIMITED` — 캐시에 없는데 그 요청자가 오늘 300건을 다 씀
    */
   find(
     origin: LatLng,
     destination: LatLng,
     routeMode: KakaoRouteMode,
     waypoints: readonly LatLng[] = [],
+    requesterIp?: string | null,
   ): Promise<WalkRoute> {
     const start = roundLatLng(origin);
     const end = roundLatLng(destination);
@@ -61,20 +68,28 @@ export class WalkRouteService {
     const pending = this.inFlight.get(key);
     if (pending) return pending;
 
-    const loading = this.load(key, start, end, routeMode, vias).finally(() => {
+    const loading = this.load(
+      key,
+      start,
+      end,
+      routeMode,
+      vias,
+      requesterIp,
+    ).finally(() => {
       this.inFlight.delete(key);
     });
     this.inFlight.set(key, loading);
     return loading;
   }
 
-  /** 캐시에서 찾고, 없으면 카카오를 불러 성공한 응답만 캐시에 넣는다 */
+  /** 캐시에서 찾고, 없으면 요청자 몫을 센 뒤 카카오를 불러 성공한 응답만 캐시에 넣는다 */
   private async load(
     key: string,
     origin: LatLng,
     destination: LatLng,
     routeMode: KakaoRouteMode,
     waypoints: LatLng[],
+    requesterIp: string | null | undefined,
   ): Promise<WalkRoute> {
     const cached = await this.cache.get(key);
     if (cached) {
@@ -86,6 +101,8 @@ export class WalkRouteService {
       }
     }
 
+    // 한도를 넘겼으면 429를 던져 카카오를 부르지 않는다
+    await this.limit.consume(requesterIp);
     const res = await this.kakao.walk(
       origin,
       destination,

@@ -86,31 +86,33 @@ export class WalkCallLimitService {
     const cleanup = this.cleanedDay !== day;
     this.cleanedDay = day;
 
-    let counted: number;
-    try {
-      [counted] = await Promise.all([
-        this.prisma.$executeRaw`
+    // 지난 날짜 지우기만 실패해도 셈 결과는 쓰도록 둘을 따로 받는다
+    const [counted, cleaned] = await Promise.allSettled([
+      this.prisma.$executeRaw`
           INSERT INTO "walk_call_usage" ("requester_key", "day", "calls")
           VALUES (${key}, ${day}::date, 1)
           ON CONFLICT ("requester_key", "day") DO UPDATE SET "calls" = "walk_call_usage"."calls" + 1
           WHERE "walk_call_usage"."calls" < ${WALK_CALLS_PER_DAY}`,
-        ...(cleanup
-          ? [
-              this.prisma
-                .$executeRaw`DELETE FROM "walk_call_usage" WHERE "day" < ${day}::date`,
-            ]
-          : []),
-      ]);
-    } catch (e) {
-      // 지우기가 실패했을 수 있어 다음 호출에서 다시 지운다
-      if (cleanup) this.cleanedDay = undefined;
+      cleanup
+        ? this.prisma
+            .$executeRaw`DELETE FROM "walk_call_usage" WHERE "day" < ${day}::date`
+        : Promise.resolve(0),
+    ]);
+    if (cleaned.status === 'rejected') {
+      // 다음 호출에서 다시 지운다
+      this.cleanedDay = undefined;
       this.logger.warn(
-        `요청자별 도보 호출 수를 세지 못해 막지 않고 통과시킵니다: ${dbErrorText(e)}`,
+        `지난 날짜 요청자별 도보 호출 수를 지우지 못했습니다: ${dbErrorText(cleaned.reason)}`,
+      );
+    }
+    if (counted.status === 'rejected') {
+      this.logger.warn(
+        `요청자별 도보 호출 수를 세지 못해 막지 않고 통과시킵니다: ${dbErrorText(counted.reason)}`,
       );
       return;
     }
 
-    if (counted === 0) {
+    if (counted.value === 0) {
       this.logger.warn(
         `요청자 하루 도보 호출 한도(${WALK_CALLS_PER_DAY}건)에 걸림`,
       );

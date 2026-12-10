@@ -183,7 +183,13 @@ describe('WalkRouteService', () => {
 
   it('캐시에 있으면 한도를 세지 않는다 — 한도에 걸린 요청자도 이미 찾은 경로는 받는다', async () => {
     const { service, walk, limit } = setup(ok);
-    await service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '198.51.100.2');
+    await service.find(
+      DAEJEON_STATION,
+      WOOSONG,
+      'SHORTEST',
+      [],
+      '198.51.100.2',
+    );
     limit.consume.mockRejectedValue(limited());
 
     const route = await service.find(
@@ -195,6 +201,39 @@ describe('WalkRouteService', () => {
     );
     expect(route.path).toHaveLength(17);
     expect(limit.consume).toHaveBeenCalledTimes(1);
+    expect(walk).toHaveBeenCalledTimes(1);
+  });
+
+  it('같은 경로를 함께 기다린 다른 요청자는 앞 요청자의 하루 한도(429)를 대신 받지 않는다', async () => {
+    const { service, walk, limit } = setup(ok);
+    limit.consume.mockImplementation((ip?: string | null) =>
+      ip === '203.0.113.7' ? Promise.reject(limited()) : Promise.resolve(),
+    );
+    const [a, b] = await Promise.allSettled([
+      service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '203.0.113.7'),
+      service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '198.51.100.9'),
+    ]);
+    expect(a).toMatchObject({ status: 'rejected', reason: { status: 429 } });
+    expect(b.status).toBe('fulfilled');
+    expect(limit.consume).toHaveBeenCalledWith('198.51.100.9');
+    expect(walk).toHaveBeenCalledTimes(1);
+  });
+
+  it('한도에 걸린 호출을 함께 기다린 요청자가 여럿이면 다시 부를 때도 카카오는 한 번만 부른다', async () => {
+    const { service, walk, limit } = setup(ok);
+    limit.consume.mockImplementation((ip?: string | null) =>
+      ip === '203.0.113.7' ? Promise.reject(limited()) : Promise.resolve(),
+    );
+    const results = await Promise.allSettled([
+      service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '203.0.113.7'),
+      service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '198.51.100.9'),
+      service.find(DAEJEON_STATION, WOOSONG, 'SHORTEST', [], '198.51.100.10'),
+    ]);
+    expect(results.map((r) => r.status)).toEqual([
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+    ]);
     expect(walk).toHaveBeenCalledTimes(1);
   });
 });

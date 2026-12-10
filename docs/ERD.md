@@ -1,6 +1,6 @@
 # 등대 — ERD
 
-작성일: 2026-10-03 · 갱신: 2026-12-09 · 상태: 공용 DB에 들어간 스키마와 같다 (마지막 마이그레이션 `20261124120000_reporter_key`). 2026-12-09에 더한 `walk_call_usage`(`20261209120000_walk_call_usage`)는 merge·배포 뒤 공용 DB에 넣는다. 초안 v0.1은 2026-10-11 팀 리뷰를 거쳐 확정했다 (PR #6)
+작성일: 2026-10-03 · 갱신: 2026-12-10 · 상태: 공용 DB에 들어간 스키마와 같다 (마지막 마이그레이션 `20261209120000_walk_call_usage`, 2026-12-10 merge·배포 뒤 넣음). 초안 v0.1은 2026-10-11 팀 리뷰를 거쳐 확정했다 (PR #6)
 기준: [REQUIREMENTS](REQUIREMENTS.md), [API 명세](API.md), [데이터 검증 결과](../data/validation/README.md)
 
 DB는 PostgreSQL + PostGIS (Supabase), 스키마 관리는 Prisma 마이그레이션.

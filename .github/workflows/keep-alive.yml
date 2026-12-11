@@ -1,0 +1,40 @@
+# 공용 DB(Supabase 무료 플랜)는 7일 동안 사용이 적으면 일시 정지되고, 그러면 배포 주소의 경로 검색·시설 조회가 DB 오류로 실패한다.
+# 하루 한 번 배포 서버의 상태 확인과 시설 조회를 불러 DB를 쓰게 한다. 카카오 하루 한도를 쓰지 않게 경로 검색은 부르지 않는다.
+# 공개 저장소는 60일 동안 활동이 없으면 GitHub가 예약 실행을 끈다. 꺼지면 Actions 탭에서 다시 켠다.
+name: DB 깨우기
+
+on:
+  schedule:
+    - cron: '17 0 * * *' # 매일 09:17 한국 시간 (UTC 00:17)
+  workflow_dispatch:
+  # 이 파일을 고친 PR에서는 한 번 돌려 확인한다
+  pull_request:
+    branches: [main]
+    paths: [.github/workflows/keep-alive.yml]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ping:
+    name: health·facilities 호출
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      API: https://deungdae-api.vercel.app/api
+    steps:
+      # 상태 확인은 DB에 SELECT 1만 보낸다. DB가 안 되면 200에 "db": "error"로 답해서 값까지 본다
+      - name: 상태 확인
+        run: |
+          body=$(curl -sS --fail --max-time 30 --retry 3 --retry-delay 10 --retry-all-errors "$API/health")
+          echo "$body"
+          test "$(jq -r .db <<<"$body")" = ok
+      # 시설 테이블을 실제로 읽는다 (대전역 근처 약 2km 범위)
+      - name: 시설 조회
+        run: |
+          count=$(curl -sS --fail --max-time 30 --retry 3 --retry-delay 10 --retry-all-errors "$API/facilities?bbox=36.32,127.42,36.34,127.44" | jq '.facilities | length')
+          echo "facilities: $count"
+          test "$count" -gt 0

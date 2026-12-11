@@ -95,6 +95,7 @@ node --env-file=.env scripts/kakao-walk-test.ts --pairs scripts/route-pairs.json
   - 기본값은 커밋이 1개인 PR이면 그 커밋 메시지를 제목으로 써서 #12가 `Update .gitignore`로 들어갔고, #25는 이 설정 전이라 merge commit으로 들어가 브랜치 커밋(`Add files via upload`)이 그대로 남았다
 - 머지된 PR의 브랜치는 GitHub가 자동으로 삭제한다 (저장소 설정 "Automatically delete head branches")
 - PR마다 GitHub Actions `CI`(`.github/workflows/ci.yml`)가 웹 build·lint, 서버 build·lint·test·test:e2e를 Node 22로 돌린다. `main`에 merge된 뒤에도 한 번 더 돈다. 서버 테스트는 DB와 카카오·천문연 호출을 가짜로 바꿔 돌아서 비밀값이 필요 없다
+- 매일 09:17(한국 시간)에 GitHub Actions `DB 깨우기`(`.github/workflows/keep-alive.yml`)가 배포 서버의 `/api/health`와 `/api/facilities`를 부른다. 공용 DB(Supabase 무료 플랜)는 7일 동안 사용이 적으면 일시 정지된다 (2026-12-11). 공개 저장소는 60일 동안 활동이 없으면 GitHub가 예약 실행을 꺼서 그때는 Actions 탭에서 다시 켠다. 작업이 실패하면 Supabase 대시보드에서 프로젝트가 정지됐는지 보고 [Resume project]를 누른다
 - 커밋 메시지에 요구사항 ID를 붙인다: `FR-004 최단경로 API 구현`. PR 제목이 `main`의 커밋 메시지가 되므로 PR 제목에도 붙인다
 - **API 키·DB 접속 정보는 절대 커밋하지 않는다.** `.env`는 `.gitignore`에 들어 있다
 - 좌표는 항상 `{ lat, lng }` 객체, 좌표계는 WGS84(EPSG:4326)

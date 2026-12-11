@@ -3,12 +3,16 @@
 시간대별 안심 보행경로 추천 지도 서비스. 2026학년도 2학기 캡스톤디자인(AI창의융합캡스톤디자인).
 밤에는 최단 거리가 아니라 가로등·CCTV·안심벨이 많은 길로 안내한다.
 
-세부 문서는 아래 파일을 함께 읽는다.
-@docs/ROADMAP.md
-@docs/REQUIREMENTS.md
-@docs/API.md
+**지금 상태 (2026-12-11)**: 최종 발표와 결과보고서 제출로 수업이 끝났다. 지금은 상협 혼자 관리한다. 배포 주소는 그대로 돌아가고 공용 DB는 GitHub Actions `DB 깨우기`가 매일 부른다. 새로 할 일은 없다.
 
-필요할 때만 읽는 문서(@로 불러오지 않는다): `docs/HISTORY.md` 주차별로 한 일 기록, `docs/EXTERNAL_APIS.md` 카카오·티맵 API 확인 사실과 카카오 앱 콘솔 설정.
+세부 문서는 필요할 때만 읽는다. 세션마다 컨텍스트를 덜 쓰려고 2026-12-11에 @ 불러오기를 뺐다.
+- `docs/ROADMAP.md`: 지금 상황, 결정된 것, 주차별 일정
+- `docs/REQUIREMENTS.md`: 요구사항(FR·NFR), MoSCoW, 안전점수 규칙
+- `docs/API.md`: API 명세, 공용 타입, 서버 구현 상태
+- `docs/ERD.md`: DB 스키마와 마이그레이션
+- `docs/HISTORY.md`: 주차별로 한 일 기록
+- `docs/EXTERNAL_APIS.md`: 카카오·티맵 API 확인 사실, 카카오 앱 콘솔 설정
+- 실험 기록: `docs/route-mode-experiment.md`, `docs/safety-score-experiment.md`, `docs/waypoint-experiment.md`
 
 ## 팀
 
@@ -27,7 +31,7 @@ Claude Code를 주로 쓰는 사람은 고상협. 백엔드·DB 작업이 기본
 
 ## 작업 시작 전에
 
-- 세션을 시작하면 `docs/ROADMAP.md`의 **"한눈에 보기"**와 **"지금 할 일"**부터 본다
+- 작업을 시작할 때 `docs/ROADMAP.md` 맨 위의 **"한눈에 보기"**와 **"지금 할 일"**만 먼저 읽는다. API·DB·점수 규칙을 바꾸는 작업이면 API.md·ERD.md·REQUIREMENTS.md에서 해당 절을 읽고 시작한다
 - 세션을 마칠 때 "지금 할 일"에서 끝난 항목을 체크하고 "한눈에 보기"를 덮어써서 갱신한다. 한 일은 `docs/HISTORY.md` 맨 위에 날짜와 함께 1~3줄로 적고(세부는 PR 링크), 체크한 항목은 ROADMAP에서 지운다. ROADMAP에는 기록을 쌓지 않는다
 - ROADMAP의 **"팀에서 정해야 할 것"**에 있는 항목은 임의로 정해서 구현하지 않는다. 필요하면 어느 쪽으로도 바꿀 수 있게 인터페이스만 분리한다. 임시값으로 이미 들어가 있는 항목(가중치, 안심경로를 고르는 기준 등)은 팀이 정하기 전까지 값을 바꾸지 않는다
 
